@@ -333,6 +333,23 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
   .help-card dd { margin-bottom: var(--sp-2); }
 }
 
+/* buffering: thin bar and percent on every tile, state next to the Play button */
+.buf { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 2; background: rgba(255, 255, 255, .12); pointer-events: none; }
+.buf i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s linear; }
+.bufpct { position: absolute; left: var(--sp-2); bottom: var(--sp-2); z-index: 2; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 4px;
+  background: rgba(0, 0, 0, .6); color: var(--text-2); font-variant-numeric: tabular-nums; pointer-events: none; }
+.tile.loaderr .bufpct { color: #ff9a92; background: rgba(60, 0, 0, .7); }
+.pstate { flex: none; font-size: var(--fs-xs); color: var(--work); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.pstate:empty { display: none; }
+#play.pending { box-shadow: inset 0 0 0 1.5px var(--work); }
+/* input videos: a play badge until clicked */
+.inp .th.vthumb { flex-direction: column; gap: 2px; color: var(--text-2); background: var(--surface-raised); }
+.inp .th.vthumb:hover { color: var(--text); }
+.vplay { font-size: 22px; line-height: 1; }
+.vcap { font-size: var(--fs-xs); }
+#vTitle a.orig { margin-left: var(--sp-3); color: var(--accent); font-size: var(--fs-s); }
+@media (max-width: 760px) { .pstate { max-width: 55%; } }
+
 </style>
 </head>
 <body class="loading">
@@ -406,6 +423,7 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     <div class="tr-ctl">
       <button class="btn icon" id="play" title="Пуск и пауза (пробел)" aria-label="Пуск" data-icon="play"><svg viewBox="0 0 12 12"><path d="M2.5 1.2v9.6L10.5 6z"/></svg></button>
       <button class="btn plain icon" id="restart" title="С начала (R)" aria-label="С начала"><svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v2.5h2.5"/></svg></button>
+      <span id="playState" class="pstate" aria-live="polite"></span>
       <span id="tNow" class="tm num">0:00</span>
       <input id="scrub" type="range" min="0" max="30" step="0.01" value="0" aria-label="Перемотка">
       <span id="tDur" class="tm num">0:00</span>
@@ -725,7 +743,7 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     if (k === HERO) return; HERO = k; store.ui = store.ui || {}; store.ui.hero = k; saveStore();
     history.replaceState(null, '', location.pathname + '?m=' + encodeURIComponent(k) + location.hash);
     applyModel(INFOS[HERO]); buildHeroTabs(); applyFilter();
-    if (cur) { var at = clock.t; buildTiles(); if (at) setTimeout(function () { clock.updateDur(); clock.seek(at); }, 400); }
+    if (cur) rebuildAt(clock.t, clock.want);
   }
 
   /* ---------- list & filters ---------- */
@@ -860,7 +878,10 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     s.inputs.forEach(function (inp, i) {
       var c = el('div', 'inp'), th = el('div', 'th'), name = String(inp.name || ('файл ' + (i + 1)));
       if (inp.kind === 'image' && inp.url) { var im = el('img'); im.loading = 'lazy'; im.decoding = 'async'; im.src = inp.url; im.alt = name; th.appendChild(im); th.onclick = function () { openViewer({ kind: 'input', idx: i }); }; }
-      else if (inp.kind === 'video' && inp.url) { var v = el('video'); v.preload = 'metadata'; v.muted = true; v.playsInline = true; v.src = inp.url; th.appendChild(v); th.onclick = function () { openViewer({ kind: 'input', idx: i }); }; }
+      else if (inp.kind === 'video' && inp.url) { // nothing is loaded until the click: the video is created only in the viewer
+        th.classList.add('vthumb'); th.appendChild(el('span', 'vplay', '▶')); th.appendChild(el('span', 'vcap', 'видео'));
+        th.title = 'Открыть видео'; th.onclick = function () { openViewer({ kind: 'input', idx: i }); };
+      }
       else if (inp.kind === 'audio' && inp.url) { var a = el('audio'); a.preload = 'none'; a.controls = true; a.src = inp.url; th.appendChild(a); th.style.cursor = 'default'; }
       else { th.classList.add('nofile'); th.textContent = 'Файла нет'; }
       c.appendChild(th);
@@ -915,13 +936,28 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     if (t.video) { t.video.pause(); t.video = null; }
     t.vbox.appendChild(el('span', 'label', modelName(t.key) + (take === 'both' ? ', дубль ' + t.take : '')));
     if (isDone(slot)) {
-      var v = el('video'); v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      // tiles play the light copy (slot.url); the visible tiles start buffering at once
+      var v = el('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.src = slot.url;
-      t.vbox.appendChild(v); t.video = v;
+      t.vbox.appendChild(v); t.video = v; t.err = false;
       var b = el('button', 'snd'); b.type = 'button';
       b.onclick = function (e) { e.stopPropagation(); toggleSound(t.id); };
       t.vbox.appendChild(b); t.sndBtn = b;
-      v.addEventListener('loadedmetadata', clock.updateDur);
+      t.buf = el('div', 'buf'); t.bufBar = el('i'); t.buf.appendChild(t.bufBar);
+      t.bufTxt = el('span', 'bufpct', '0%');
+      t.vbox.appendChild(t.buf); t.vbox.appendChild(t.bufTxt);
+      v.addEventListener('loadedmetadata', function () {
+        if (clock.t > 0) { try { v.currentTime = Math.min(clock.t, Math.max(0, v.duration - 0.05)); } catch (e) { /* */ } }
+        clock.updateDur(); readyTick();
+      });
+      ['progress', 'canplay', 'canplaythrough', 'seeked', 'loadeddata'].forEach(function (ev) { v.addEventListener(ev, readyTick); });
+      v.addEventListener('waiting', function () { if (clock.playing) clock.stall(); });
+      v.addEventListener('error', function () {
+        if (!t.video || t.video !== v || !v.getAttribute('src')) return; // unloading on purpose is not an error
+        t.err = true; t.el.classList.add('loaderr'); t.bufTxt.textContent = 'не загрузилось'; t.buf.hidden = true;
+        clock.updateDur(); readyTick();
+      });
+      v.load();
     } else {
       t.vbox.appendChild(emptyEl(slot));
     }
@@ -1026,10 +1062,58 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
   }
   var rT; window.addEventListener('resize', function () { clearTimeout(rT); rT = setTimeout(layout, 80); });
 
-  /* ---------- one clock for all tiles ---------- */
+  /* ---------- one clock for all tiles, start only when every visible tile is buffered ----------
+     want = the viewer asked to play; playing = the videos really run. Until all visible tiles are ready at the
+     clock position (readyState >= 3 and >= 5 s buffered ahead, or the file is fully buffered) the clock waits.
+     A tile that fails to load is marked and no longer waited for. */
+  var AHEAD = 5;
+  function aheadOf(v, at) {
+    var b = v.buffered, d = isFinite(v.duration) ? v.duration : 0;
+    for (var i = 0; i < b.length; i++) {
+      if (b.start(i) <= at + 0.25 && b.end(i) > at) return { ahead: b.end(i) - at, full: d > 0 && b.end(i) >= d - 0.15 };
+    }
+    return { ahead: 0, full: false };
+  }
+  function bufferedPct(v) {
+    var d = isFinite(v.duration) ? v.duration : 0, b = v.buffered, s = 0;
+    if (!d) return 0;
+    for (var i = 0; i < b.length; i++) s += Math.max(0, Math.min(b.end(i), d) - b.start(i));
+    return Math.max(0, Math.min(100, Math.round(100 * s / d)));
+  }
+  function tileReady(t) {
+    var v = t.video; if (!v || t.err) return true;
+    var d = isFinite(v.duration) ? v.duration : 0;
+    if (!d) return false;
+    var at = Math.min(clock.t, d);
+    if (at >= d - 0.1) return true; // this clip is already over at this point
+    if (v.readyState < 3) return false;
+    var a = aheadOf(v, at);
+    return a.full || a.ahead >= Math.min(AHEAD, d - at - 0.1);
+  }
+  function readyCount() {
+    var live = tiles.filter(function (t) { return t.video && !t.err; });
+    return { n: live.length, k: live.filter(tileReady).length };
+  }
+  function readyTick() {
+    tiles.forEach(function (t) {
+      if (!t.video || t.err || !t.bufBar) return;
+      var p = bufferedPct(t.video);
+      t.bufBar.style.width = p + '%';
+      t.bufTxt.textContent = p + '%';
+      var done = p >= 100;
+      t.buf.hidden = done; t.bufTxt.hidden = done;
+    });
+    if (clock.want && !clock.playing) {
+      var r = readyCount();
+      if (r.k === r.n) clock.go();
+    }
+    clock.ui();
+  }
+  setInterval(function () { if (tiles.length) readyTick(); }, 300);
+
   var clock = {
-    t: 0, dur: 30, playing: false, last: 0, raf: 0, scrubbing: false,
-    vids: function () { return tiles.filter(function (t) { return t.video; }).map(function (t) { return t.video; }); },
+    t: 0, dur: 30, playing: false, want: false, stalled: false, last: 0, raf: 0, scrubbing: false,
+    vids: function () { return tiles.filter(function (t) { return t.video && !t.err; }).map(function (t) { return t.video; }); },
     updateDur: function () {
       var d = 0;
       clock.vids().forEach(function (v) { if (isFinite(v.duration) && v.duration > d) d = v.duration; });
@@ -1038,39 +1122,67 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     ui: function () {
       if (!clock.scrubbing) $('#scrub').value = clock.t;
       $('#tNow').textContent = fmtT(clock.t); $('#tDur').textContent = fmtT(clock.dur);
-      var p = $('#play'), want = clock.playing ? 'pause' : 'play';
-      if (p.dataset.icon !== want) { p.innerHTML = ICON[want]; p.dataset.icon = want; p.setAttribute('aria-label', clock.playing ? 'Пауза' : 'Пуск'); }
+      var p = $('#play'), want = clock.want ? 'pause' : 'play';
+      if (p.dataset.icon !== want) { p.innerHTML = ICON[want]; p.dataset.icon = want; p.setAttribute('aria-label', clock.want ? 'Пауза' : 'Пуск'); }
+      var r = readyCount(), txt = '';
+      if (clock.want && !clock.playing) txt = clock.stalled ? 'Догружаю…' : 'Загрузка ' + r.k + ' из ' + r.n + ', пуск по готовности';
+      else if (!clock.want && r.n && r.k < r.n) txt = 'Загрузка ' + r.k + ' из ' + r.n;
+      var s = $('#playState'); if (s.textContent !== txt) s.textContent = txt;
+      p.classList.toggle('pending', clock.want && !clock.playing);
+    },
+    place: function () { // put every video on the clock position
+      clock.vids().forEach(function (v) {
+        var d = isFinite(v.duration) ? v.duration : 1e9, tt = Math.min(clock.t, Math.max(0, d - 0.05));
+        if (Math.abs(v.currentTime - tt) > 0.04) { try { v.currentTime = tt; } catch (e) { /* not ready */ } }
+      });
+    },
+    hold: function () { // stop the videos but keep the wish to play
+      clock.playing = false; cancelAnimationFrame(clock.raf);
+      clock.vids().forEach(function (v) { if (!v.paused) v.pause(); });
     },
     seek: function (t) {
       clock.t = Math.max(0, Math.min(t, clock.dur));
-      clock.vids().forEach(function (v) {
-        var d = isFinite(v.duration) ? v.duration : 1e9, tt = Math.min(clock.t, Math.max(0, d - 0.05));
-        try { v.currentTime = tt; } catch (e) { /* not ready */ }
-        if (clock.playing && clock.t < d - 0.05) v.play().catch(function () {}); else if (clock.t >= d - 0.05) v.pause();
-      });
-      clock.ui();
+      if (clock.playing) { clock.hold(); clock.stalled = false; } // wait for every tile at the new point
+      clock.place();
+      readyTick();
     },
     play: function () {
       if (!clock.vids().length) return;
-      if (clock.t >= clock.dur - 0.05) clock.seek(0);
-      clock.playing = true; clock.last = performance.now();
+      if (clock.t >= clock.dur - 0.05) { clock.t = 0; clock.place(); }
+      clock.want = true; clock.stalled = false;
+      readyTick();
+    },
+    go: function () { // everyone is ready: start all at once
+      clock.place();
+      clock.playing = true; clock.stalled = false; clock.last = performance.now();
       clock.vids().forEach(function (v) { var d = isFinite(v.duration) ? v.duration : 1e9; if (clock.t < d - 0.05) v.play().catch(function () {}); });
       cancelAnimationFrame(clock.raf); clock.raf = requestAnimationFrame(clock.tick); clock.ui();
     },
-    pause: function () { clock.playing = false; cancelAnimationFrame(clock.raf); clock.vids().forEach(function (v) { v.pause(); }); clock.ui(); },
-    toggle: function () { if (clock.playing) clock.pause(); else clock.play(); },
-    reset: function () { clock.t = 0; clock.dur = 30; clock.updateDur(); clock.ui(); },
+    stall: function () { // one tile ran out of buffer: pause all, continue together from the laggard
+      if (!clock.playing) return;
+      var lag = clock.t;
+      tiles.forEach(function (t) {
+        var v = t.video; if (!v || t.err) return;
+        var d = isFinite(v.duration) ? v.duration : 1e9;
+        if (v.currentTime < d - 0.1 && v.readyState < 3) lag = Math.min(lag, v.currentTime);
+      });
+      clock.hold(); clock.stalled = true;
+      clock.t = Math.max(0, lag); clock.place();
+      readyTick();
+    },
+    pause: function () { clock.want = false; clock.stalled = false; clock.hold(); clock.ui(); },
+    toggle: function () { if (clock.want) clock.pause(); else clock.play(); },
+    reset: function () { clock.t = 0; clock.dur = 30; clock.want = false; clock.stalled = false; clock.updateDur(); clock.ui(); },
     tick: function (now) {
       if (!clock.playing) return;
       var dt = (now - clock.last) / 1000; clock.last = now;
-      var vids = clock.vids(), stalled = false;
-      vids.forEach(function (v) { if (v.error) return; var d = isFinite(v.duration) ? v.duration : 1e9; if (clock.t < d - 0.1 && v.readyState < 3) stalled = true; });
-      if (!stalled) clock.t += Math.min(dt, 0.25);
-      if (clock.t >= clock.dur) { clock.seek(0); clock.raf = requestAnimationFrame(clock.tick); return; }
+      var vids = clock.vids();
+      if (vids.some(function (v) { var d = isFinite(v.duration) ? v.duration : 1e9; return clock.t < d - 0.1 && v.readyState < 3; })) { clock.stall(); return; }
+      clock.t += Math.min(dt, 0.25);
+      if (clock.t >= clock.dur) { clock.t = 0; clock.hold(); clock.place(); readyTick(); return; } // loop: start again when ready
       vids.forEach(function (v) {
         var d = isFinite(v.duration) ? v.duration : 1e9;
         if (clock.t < d - 0.05) {
-          if (stalled) { if (!v.paused) v.pause(); return; }
           if (v.paused) v.play().catch(function () {});
           if (Math.abs(v.currentTime - clock.t) > 0.2) { try { v.currentTime = clock.t; } catch (e) { /* */ } }
         } else if (!v.paused) v.pause();
@@ -1080,7 +1192,7 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     }
   };
   $('#play').onclick = clock.toggle;
-  $('#restart').onclick = function () { clock.seek(0); if (!clock.playing) clock.play(); };
+  $('#restart').onclick = function () { clock.seek(0); if (!clock.want) clock.play(); };
   $('#scrub').addEventListener('input', function () { clock.scrubbing = true; clock.seek(+$('#scrub').value); });
   $('#scrub').addEventListener('change', function () { clock.scrubbing = false; });
 
@@ -1110,13 +1222,16 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     if (take === t || !cur) return;
     var n = maxTakes(cur);
     if (t === 'both' ? n < 2 : +t > n) return;
-    var wasPlaying = clock.playing, at = clock.t;
+    var wasPlaying = clock.want, at = clock.t;
     take = t;
     updateTakeButtons();
+    rebuildAt(at, wasPlaying);
+  }
+  // new tiles for the same scene: keep the position (each video jumps there on loadedmetadata), start again when all are ready
+  function rebuildAt(at, wasPlaying) {
     buildTiles();
-    var vs = clock.vids();
-    if (at && vs.length) { var k = 0; vs.forEach(function (v) { v.addEventListener('loadedmetadata', function () { if (++k === vs.length) { clock.updateDur(); clock.seek(at); if (wasPlaying) clock.play(); } }, { once: true }); }); }
-    else if (wasPlaying) clock.play();
+    clock.t = at || 0; clock.dur = Math.max(clock.dur, clock.t + 0.1); clock.ui();
+    if (wasPlaying) clock.play();
   }
   document.querySelectorAll('#takeSeg button').forEach(function (b) { b.onclick = function () { setTake(b.dataset.take); }; });
 
@@ -1135,6 +1250,10 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
     $('#viewer').hidden = false;
     renderViewer(clock.t);
   }
+  function origLink(u) {
+    var a = el('a', 'orig', 'оригинал'); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = 'Исходный файл в новой вкладке';
+    a.onclick = function (e) { e.stopPropagation(); }; return a;
+  }
   function killViewerVideo() { if (vw.video) { vw.video.pause(); vw.video.removeAttribute('src'); vw.video.load(); vw.video = null; } }
   function closeViewer() {
     var t = vw.video && vw.kind === 'tile' ? vw.video.currentTime : null;
@@ -1151,16 +1270,18 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
       tt.appendChild(el('span', 'vm', 'Входной файл ' + (vw.idx + 1) + ' из ' + items.length));
       tt.appendChild(document.createTextNode(nm));
       if (inp.kind === 'image') { var im = el('img'); im.src = inp.url; im.alt = nm; body.appendChild(im); }
-      else if (inp.kind === 'video') { var v = el('video'); v.preload = 'metadata'; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true; v.src = inp.url; body.appendChild(v); vw.video = v; }
+      else if (inp.kind === 'video') { var v = el('video'); v.preload = 'auto'; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true; v.src = inp.orig || inp.url; body.appendChild(v); vw.video = v; v.play().catch(function () {}); }
+      if (inp.orig) tt.appendChild(origLink(inp.orig));
       else if (inp.kind === 'audio') { var a = el('audio'); a.preload = 'none'; a.controls = true; a.src = inp.url; body.appendChild(a); }
       return;
     }
     var slot = slotAt(cur, it.key, it.take);
     tt.appendChild(el('span', 'vm' + (it.key === HERO ? ' magi' : ''), modelName(it.key) + ', дубль ' + it.take));
     tt.appendChild(document.createTextNode(cur.title + (factsText(slot, true) ? '. ' + factsText(slot, true) : '')));
+    if (isDone(slot) && slot.orig) tt.appendChild(origLink(slot.orig));
     $('#vMarks').appendChild(marksEl(cur.id, it.key, true));
     if (isDone(slot)) {
-      var vid = el('video'); vid.preload = 'metadata'; vid.controls = true; vid.loop = true; vid.playsInline = true; vid.muted = !vw.sound; vid.src = slot.url;
+      var vid = el('video'); vid.preload = 'auto'; vid.controls = true; vid.loop = true; vid.playsInline = true; vid.muted = !vw.sound; vid.src = slot.orig || slot.url; // full screen plays the original
       vid.addEventListener('loadedmetadata', function () { if (startAt) { try { vid.currentTime = Math.min(startAt, vid.duration - 0.1); } catch (e) { /* */ } } vid.play().catch(function () {}); }, { once: true });
       body.appendChild(vid); vw.video = vid;
     } else {
