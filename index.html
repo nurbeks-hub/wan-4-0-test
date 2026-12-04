@@ -134,7 +134,9 @@ body.noside #side { transform: translateX(-100%); }
 body.noside #main { margin-left: 0; }
 #scenehead { display: flex; align-items: center; gap: var(--sp-3); height: 32px; margin-bottom: var(--sp-3); }
 #sTitle { margin: 0; font-size: var(--fs-l); font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-#sMeta { display: flex; gap: var(--sp-3); font-size: var(--fs-s); color: var(--text-2); white-space: nowrap; flex: none; }
+#sTitle { flex: 0 1 auto; }
+#sMeta:has(.new) { min-width: 196px; }
+#sMeta { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); row-gap: 20px; height: 20px; line-height: 20px; overflow: hidden; font-size: var(--fs-s); color: var(--text-2); white-space: nowrap; flex: 1 1 0; min-width: 0; }
 #sMeta .id { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .sh-nav { margin-left: auto; display: flex; gap: var(--sp-1); flex: none; }
 
@@ -233,7 +235,10 @@ summary:hover { color: var(--text); }
 
 /* ---------- model line in the app bar and the model sheet ---------- */
 .appbar-model { appearance: none; border: 0; background: transparent; padding: 0 var(--sp-2); border-radius: var(--radius-s); cursor: pointer;
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; height: 38px; text-align: left; flex: none; }
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; height: 38px; text-align: left; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.appbar-model .mname { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appbar-actions { flex: none; }
+@media (max-width: 1000px) { .appbar-model, .appbar-status { display: none; } #heroSeg { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; } #heroSeg::-webkit-scrollbar { display: none; } }
 .appbar-model:hover { background: var(--surface-raised); }
 .appbar-model .mname { font-size: var(--fs-s); font-weight: 600; line-height: 16px; color: var(--accent); }
 .appbar-model .msum { font-size: var(--fs-xs); line-height: 16px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -324,7 +329,7 @@ body.hasnote { --top-h: calc(var(--appbar-h) + var(--note-h)); }
   #main, body.noside #main { margin-left: 0; padding-left: var(--sp-3); padding-right: var(--sp-3); }
   #scenehead { height: auto; min-height: 32px; flex-wrap: wrap; row-gap: var(--sp-1); }
   #sTitle { flex: 1 1 0; font-size: var(--fs-m); }
-  #sMeta { order: 5; flex: 1 1 100%; flex-wrap: wrap; row-gap: 0; gap: var(--sp-2); font-size: var(--fs-xs); }
+  #sMeta { order: 5; flex: 1 1 100%; flex-wrap: wrap; row-gap: 0; gap: var(--sp-2); font-size: var(--fs-xs); height: auto; overflow: visible; min-width: 0; }
   #transport { height: auto; flex-wrap: wrap; row-gap: var(--sp-2); }
   #takeSeg { max-width: 100%; overflow-x: auto; }
   .tr-ctl { flex: 1 1 100%; }
